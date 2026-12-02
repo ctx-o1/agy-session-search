@@ -10,7 +10,7 @@ Point your coding agent at this repo:
 
 ```text
 Set up agy-session-search in my MCP client using the instructions here:
-https://github.com/ctx-0/agy-session-search
+https://github.com/ctx-o1/agy-session-search
 ```
 
 <details>
