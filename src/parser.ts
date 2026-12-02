@@ -9,6 +9,7 @@ import type {
   ToolCallInfo,
 } from "./types.js";
 import { inferWorkspace } from "./workspace.js";
+import { normalizeTimestamp } from "./dates.js";
 
 const MAX_TOOL_INDEX_CHARS = 32_768;
 
@@ -75,12 +76,15 @@ export function parseTranscriptText(text: string): ParsedStep[] {
     } catch {
       continue;
     }
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    if (![raw.content, raw.thinking, raw.type, raw.source].some((v) => typeof v === "string")) continue;
 
     const stepIndex =
-      typeof raw.step_index === "number" ? raw.step_index : steps.length;
+      typeof raw.step_index === "number" && Number.isSafeInteger(raw.step_index) && raw.step_index >= 0
+        ? raw.step_index : steps.length;
     const source = typeof raw.source === "string" ? raw.source : "";
     const rawType = typeof raw.type === "string" ? raw.type : "";
-    const createdAt = typeof raw.created_at === "string" ? raw.created_at : "";
+    const createdAt = typeof raw.created_at === "string" ? normalizeTimestamp(raw.created_at) : "";
     const rawContent = typeof raw.content === "string" ? raw.content : "";
     const thinking =
       typeof raw.thinking === "string" && raw.thinking.trim().length > 0
@@ -161,7 +165,7 @@ export function parseSessionArtifacts(sessionDir: string): ParsedArtifact[] {
           unknown
         >;
         if (typeof meta.summary === "string") summary = meta.summary;
-        if (typeof meta.updatedAt === "string") updatedAt = meta.updatedAt;
+        if (typeof meta.updatedAt === "string") updatedAt = normalizeTimestamp(meta.updatedAt);
       } catch {
         // Ignore invalid metadata sidecars
       }
@@ -231,7 +235,7 @@ export function buildSessionBundle(input: BuildBundleInput): SessionBundle {
   const timestamps = [
     ...steps.map((s) => s.createdAt).filter(Boolean),
     ...artifacts.map((a) => a.updatedAt ?? "").filter(Boolean),
-    input.historyHint?.timestamp ?? "",
+    normalizeTimestamp(input.historyHint?.timestamp ?? ""),
   ]
     .filter(Boolean)
     .sort();

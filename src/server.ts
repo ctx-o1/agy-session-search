@@ -263,7 +263,7 @@ export function createMcpServer(service: SessionSearchService): McpServer {
 
   server.tool(
     "read_session",
-    "Read a slice of turns/steps from a specific Antigravity session. Use `around_step` (from a search hit) or `start_step`/`end_step` to inspect context without dumping an entire transcript.",
+    "Read a slice of turns/steps from a specific Antigravity session. Defaults to 11 steps, with at most 101 per call. Use `around_step` (from a search hit) or `start_step`/`end_step`. Continue with start_step set to the last returned step + 1.",
     {
       session_id: z
         .string()

@@ -6,3 +6,6 @@ dist-test/
 *.db-shm
 .DS_Store
 *.log
+.npm-cache/
+*.tgz
+.release-smoke/

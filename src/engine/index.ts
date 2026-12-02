@@ -36,7 +36,7 @@ export async function createSearchEngine(
     if (force === "sqlite-fts5") {
       throw err;
     }
-    // Gracefully fall back to pure-JS BM25 on Node < 22.5
+    // Keep search available if the runtime or filesystem cannot provide SQLite.
     return new MemoryBm25Engine();
   }
 }

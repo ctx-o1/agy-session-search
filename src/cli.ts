@@ -45,13 +45,17 @@ function parseArgs(argv: string[]): ParsedFlags {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = () => {
-      if (i + 1 >= argv.length) {
+      if (i + 1 >= argv.length || argv[i + 1].startsWith("--")) {
         throw new Error(`Missing value for flag ${arg}`);
       }
       return argv[++i];
     };
 
     switch (arg) {
+      case "--":
+        flags.positionals.push(...argv.slice(i + 1));
+        i = argv.length;
+        break;
       case "-h":
       case "--help":
         flags.help = true;
@@ -135,6 +139,22 @@ function parseArgs(argv: string[]): ParsedFlags {
     }
   }
 
+  for (const key of ["limit", "offset", "start", "end", "around", "context"] as const) {
+    const value = flags[key];
+    const min = key === "limit" || key === "context" ? 1 : 0;
+    if (value !== undefined && (!Number.isSafeInteger(value) || value < min)) {
+      throw new Error(`--${key} must be an integer >= ${min}`);
+    }
+  }
+  if (flags.role && !["all", "user", "assistant", "artifact", "thinking", "tool"].includes(flags.role)) {
+    throw new Error(`Unknown role: ${flags.role}`);
+  }
+  if (flags.surface && !["all", "app", "cli", "custom"].includes(flags.surface)) {
+    throw new Error(`Unknown surface: ${flags.surface}`);
+  }
+  if (flags.start !== undefined && flags.end !== undefined && flags.end < flags.start) {
+    throw new Error("--end must be >= --start");
+  }
   return flags;
 }
 

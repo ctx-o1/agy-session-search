@@ -11,8 +11,9 @@ import type {
 } from "../types.js";
 import type { SearchEngine } from "./interface.js";
 import { parseSearchQuery, resolveAllowedRoles } from "./query.js";
+import { dateBound } from "../dates.js";
 
-const SCHEMA_VERSION = "1";
+const SCHEMA_VERSION = "2";
 
 interface SqliteStatement {
   run(...params: unknown[]): unknown;
@@ -82,14 +83,28 @@ export class SqliteFtsEngine implements SearchEngine {
   static async create(dbPath: string): Promise<SqliteFtsEngine> {
     const DatabaseSync = await loadDatabaseSync();
     if (dbPath !== ":memory:") {
-      fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+      fs.mkdirSync(path.dirname(dbPath), { recursive: true, mode: 0o700 });
+      // The cache contains private conversation text. SQLite sidecars inherit
+      // the database's mode, so create it privately before SQLite opens it.
+      try {
+        fs.closeSync(fs.openSync(dbPath, "wx", 0o600));
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      }
+      if (process.platform !== "win32") fs.chmodSync(dbPath, 0o600);
     }
     const db = new DatabaseSync(dbPath);
-    return new SqliteFtsEngine(db, dbPath);
+    try {
+      return new SqliteFtsEngine(db, dbPath);
+    } catch (err) {
+      db.close();
+      throw err;
+    }
   }
 
   private initSchema(): void {
     this.db.exec(`
+      PRAGMA busy_timeout = 5000;
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = NORMAL;
       PRAGMA temp_store = MEMORY;
@@ -189,7 +204,7 @@ export class SqliteFtsEngine implements SearchEngine {
 
   upsertSession(bundle: SessionBundle): void {
     const { session, documents } = bundle;
-    this.db.exec("BEGIN");
+    this.db.exec("BEGIN IMMEDIATE");
     try {
       this.db
         .prepare("DELETE FROM documents WHERE session_id = ?")
@@ -248,7 +263,7 @@ export class SqliteFtsEngine implements SearchEngine {
   }
 
   removeSession(sessionId: string): void {
-    this.db.exec("BEGIN");
+    this.db.exec("BEGIN IMMEDIATE");
     try {
       this.db
         .prepare("DELETE FROM documents WHERE session_id = ?")
@@ -264,7 +279,7 @@ export class SqliteFtsEngine implements SearchEngine {
   }
 
   clear(): void {
-    this.db.exec("BEGIN");
+    this.db.exec("BEGIN IMMEDIATE");
     try {
       this.db.exec("DELETE FROM documents");
       this.db.exec("DELETE FROM sessions");
@@ -294,8 +309,8 @@ export class SqliteFtsEngine implements SearchEngine {
     params.push(...roles);
 
     if (options.project && options.project.trim()) {
-      const pattern = `%${options.project.trim().toLowerCase()}%`;
-      where.push("(LOWER(s.project) LIKE ? OR LOWER(s.workspace) LIKE ?)");
+      const pattern = `%${options.project.trim().toLowerCase().replace(/[\\%_]/g, "\\$&")}%`;
+      where.push("(LOWER(s.project) LIKE ? ESCAPE '\\' OR LOWER(s.workspace) LIKE ? ESCAPE '\\')");
       params.push(pattern, pattern);
     }
 
@@ -306,12 +321,12 @@ export class SqliteFtsEngine implements SearchEngine {
 
     if (options.since && options.since.trim()) {
       where.push("COALESCE(NULLIF(d.created_at, ''), s.updated_at) >= ?");
-      params.push(options.since.trim());
+      params.push(dateBound(options.since));
     }
 
     if (options.until && options.until.trim()) {
       where.push("COALESCE(NULLIF(d.created_at, ''), s.updated_at) <= ?");
-      params.push(options.until.trim());
+      params.push(dateBound(options.until, true));
     }
 
     if (options.excludeSession && options.excludeSession.trim()) {
@@ -367,8 +382,8 @@ export class SqliteFtsEngine implements SearchEngine {
     const params: unknown[] = [];
 
     if (options.project && options.project.trim()) {
-      const pattern = `%${options.project.trim().toLowerCase()}%`;
-      where.push("(LOWER(project) LIKE ? OR LOWER(workspace) LIKE ?)");
+      const pattern = `%${options.project.trim().toLowerCase().replace(/[\\%_]/g, "\\$&")}%`;
+      where.push("(LOWER(project) LIKE ? ESCAPE '\\' OR LOWER(workspace) LIKE ? ESCAPE '\\')");
       params.push(pattern, pattern);
     }
 
@@ -379,12 +394,12 @@ export class SqliteFtsEngine implements SearchEngine {
 
     if (options.since && options.since.trim()) {
       where.push("updated_at >= ?");
-      params.push(options.since.trim());
+      params.push(dateBound(options.since));
     }
 
     if (options.until && options.until.trim()) {
       where.push("updated_at <= ?");
-      params.push(options.until.trim());
+      params.push(dateBound(options.until, true));
     }
 
     const limit = Math.max(1, Math.min(options.limit ?? 20, 100));
@@ -413,8 +428,8 @@ export class SqliteFtsEngine implements SearchEngine {
     // Convenience: allow unique session ID prefix lookup (like git short hashes)
     if (trimmed.length >= 6) {
       const matches = this.db
-        .prepare("SELECT * FROM sessions WHERE session_id LIKE ? LIMIT 2")
-        .all(`${trimmed}%`);
+        .prepare("SELECT * FROM sessions WHERE session_id LIKE ? ESCAPE '\\' LIMIT 2")
+        .all(`${trimmed.replace(/[\\%_]/g, "\\$&")}%`);
       if (matches.length === 1) {
         return rowToSession(matches[0]);
       }

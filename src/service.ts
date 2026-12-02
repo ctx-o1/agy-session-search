@@ -54,7 +54,7 @@ export class SessionSearchService {
   ): Promise<SessionSearchService> {
     const roots =
       options.roots ?? getDefaultBrainRoots(options.brainDirs);
-    const dbPath = options.dbPath ?? getDefaultDbPath();
+    const dbPath = options.dbPath ?? getDefaultDbPath(roots);
     const engine = await createSearchEngine({
       dbPath,
       forceEngine: options.forceEngine,
@@ -64,7 +64,12 @@ export class SessionSearchService {
       engine,
       options.syncThrottleMs ?? 1500,
     );
-    service.sync(false);
+    try {
+      service.sync(false);
+    } catch (err) {
+      engine.close();
+      throw err;
+    }
     return service;
   }
 
@@ -176,7 +181,7 @@ export class SessionSearchService {
     let startStep = options.startStep;
     let endStep = options.endStep;
     if (typeof options.aroundStep === "number") {
-      const radius = Math.max(1, options.contextSteps ?? 5);
+      const radius = Math.min(50, Math.max(1, options.contextSteps ?? 5));
       startStep = Math.max(0, options.aroundStep - radius);
       endStep = options.aroundStep + radius;
     }
@@ -187,6 +192,8 @@ export class SessionSearchService {
     if (typeof endStep === "number") {
       filtered = filtered.filter((s) => s.stepIndex <= endStep!);
     }
+    // Bound responses even when callers omit a window or request an enormous range.
+    filtered = filtered.slice(0, typeof endStep === "number" ? 101 : 11);
 
     const maxChars = Math.max(200, options.maxCharsPerStep ?? 4000);
     const trimmedSteps: ParsedStep[] = filtered.map((step) => {

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import type { BrainRoot, Surface } from "./types.js";
 import type { BuildBundleInput } from "./parser.js";
 
@@ -44,18 +45,24 @@ export function getDefaultBrainRoots(extraDirs?: string[]): BrainRoot[] {
   ];
 }
 
-export function getDefaultDbPath(): string {
+export function getDefaultDbPath(roots?: BrainRoot[]): string {
   if (process.env.AGY_SESSION_SEARCH_DB) {
-    return path.resolve(process.env.AGY_SESSION_SEARCH_DB);
+    return process.env.AGY_SESSION_SEARCH_DB === ":memory:"
+      ? ":memory:" : path.resolve(process.env.AGY_SESSION_SEARCH_DB);
   }
+  const rootSignature = (items: BrainRoot[]) => JSON.stringify(items.map((r) => [path.resolve(r.dir), r.surface, r.historyFile ?? ""]).sort());
+  const customScope = roots && (process.env.AGY_BRAIN_DIRS || rootSignature(roots) !== rootSignature(getDefaultBrainRoots()));
+  const filename = customScope
+    ? `index-${createHash("sha256").update(rootSignature(roots)).digest("hex").slice(0, 16)}.db`
+    : "index.db";
   const home = os.homedir();
   if (process.platform === "win32") {
     const localAppData =
       process.env.LOCALAPPDATA || path.join(home, "AppData", "Local");
-    return path.join(localAppData, "agy-session-search", "index.db");
+    return path.join(localAppData, "agy-session-search", filename);
   }
   const xdgCache = process.env.XDG_CACHE_HOME || path.join(home, ".cache");
-  return path.join(xdgCache, "agy-session-search", "index.db");
+  return path.join(xdgCache, "agy-session-search", filename);
 }
 
 function readHistoryHints(historyFile?: string): Map<string, HistoryHint> {
@@ -115,7 +122,7 @@ function computeSessionFingerprint(
   if (fs.existsSync(transcriptPath)) {
     try {
       const st = fs.statSync(transcriptPath);
-      parts.push(`t:${Math.floor(st.mtimeMs)}:${st.size}`);
+      parts.push(`t:${st.mtimeMs}:${st.size}`);
     } catch {
       parts.push("t:err");
     }
@@ -131,7 +138,12 @@ function computeSessionFingerprint(
     for (const name of mdFiles) {
       try {
         const st = fs.statSync(path.join(sessionDir, name));
-        parts.push(`a:${name}:${Math.floor(st.mtimeMs)}:${st.size}`);
+        parts.push(`a:${name}:${st.mtimeMs}:${st.size}`);
+        const metaPath = path.join(sessionDir, `${name}.metadata.json`);
+        if (fs.existsSync(metaPath)) {
+          const meta = fs.statSync(metaPath);
+          parts.push(`m:${name}:${meta.mtimeMs}:${meta.size}`);
+        }
       } catch {
         // Skip unreadable artifact
       }
@@ -169,8 +181,15 @@ export function discoverSessions(roots: BrainRoot[]): BuildBundleInput[] {
       const fullPathCandidate = path.join(logsDir, "transcript_full.jsonl");
 
       const hasTranscript = fs.existsSync(transcriptPath);
-      const fingerprint = computeSessionFingerprint(sessionDir, transcriptPath);
-      if (!hasTranscript && !fingerprint) continue;
+      const fileFingerprint = computeSessionFingerprint(sessionDir, transcriptPath);
+      if (!hasTranscript && !fileFingerprint) continue;
+      const historyHint = historyHints.get(sessionId);
+      // Metadata and source location affect the indexed session even when its text is unchanged.
+      const fingerprint = JSON.stringify([
+        sessionDir, root.surface, fileFingerprint, historyHint ?? null,
+        fs.existsSync(fullPathCandidate),
+        computeSessionFingerprint(sessionDir, fullPathCandidate),
+      ]);
 
       discovered.set(sessionId, {
         sessionId,
@@ -181,7 +200,7 @@ export function discoverSessions(roots: BrainRoot[]): BuildBundleInput[] {
           ? fullPathCandidate
           : undefined,
         fingerprint,
-        historyHint: historyHints.get(sessionId),
+        historyHint,
       });
     }
   }

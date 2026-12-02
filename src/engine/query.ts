@@ -6,9 +6,15 @@ export interface ParsedQuery {
   terms: string[];
   prefixTerms: string[];
   ftsQuery: string;
+  groups: QueryClause[][];
 }
 
-const TOKEN_SPLIT_RE = /[\p{L}\p{N}_]+/gu;
+export interface QueryClause {
+  tokens: string[];
+  prefix: boolean;
+}
+
+const TOKEN_SPLIT_RE = /[\p{L}\p{N}]+/gu;
 
 export function tokenize(text: string): string[] {
   const matches = text.toLowerCase().match(TOKEN_SPLIT_RE);
@@ -45,63 +51,34 @@ export function parseSearchQuery(rawQuery: string): ParsedQuery {
   const terms: string[] = [];
   const prefixTerms: string[] = [];
   const ftsParts: string[] = [];
+  const groups: QueryClause[][] = [[]];
 
   if (!raw) {
-    return { raw, phrases, terms, prefixTerms, ftsQuery: "" };
+    return { raw, phrases, terms, prefixTerms, ftsQuery: "", groups: [] };
   }
 
-  // Extract quoted phrases first
-  const remainder = raw.replace(/"([^"]+)"/g, (_match, inner: string) => {
-    const cleaned = inner.trim();
-    if (cleaned) {
-      phrases.push(cleaned.toLowerCase());
-      const escaped = cleaned.replace(/"/g, '""');
-      ftsParts.push(`"${escaped}"`);
+  // Keep phrases in place so OR has the same meaning in both engines.
+  let pendingOr = false;
+  for (const match of raw.matchAll(/"([^"]*)"|([^\s"]+)/g)) {
+    const quoted = match[1] !== undefined;
+    const part = (match[1] ?? match[2]).trim();
+    if (!quoted && part === "OR") {
+      pendingOr = ftsParts.length > 0;
+      continue;
     }
-    return " ";
-  });
-
-  // Extract remaining whitespace-separated tokens
-  for (const part of remainder.split(/\s+/)) {
-    const trimmed = part.trim();
-    if (!trimmed) continue;
-
-    // Allow explicit uppercase OR operator between terms
-    if (trimmed === "OR" && ftsParts.length > 0) {
+    const prefix = !quoted && part.endsWith("*");
+    const tokens = tokenize(prefix ? part.slice(0, -1) : part);
+    if (!tokens.length) continue;
+    if (pendingOr) {
       ftsParts.push("OR");
-      continue;
+      groups.push([]);
+      pendingOr = false;
     }
-
-    // Prefix search like `auth*`
-    if (trimmed.endsWith("*") && trimmed.length > 1) {
-      const stem = trimmed.slice(0, -1).replace(/[^\p{L}\p{N}_]/gu, "");
-      if (stem) {
-        prefixTerms.push(stem.toLowerCase());
-        ftsParts.push(`"${stem}"*`);
-      }
-      continue;
-    }
-
-    // Split punctuation-heavy tokens (e.g. `src/embed.py`, `ECONNREFUSED`, `foo-bar`)
-    // into clean FTS5 phrase/term chunks so special chars never break MATCH syntax.
-    const subtokens = trimmed.match(TOKEN_SPLIT_RE);
-    if (!subtokens || subtokens.length === 0) continue;
-
-    for (const tok of subtokens) {
-      terms.push(tok.toLowerCase());
-    }
-
-    if (subtokens.length === 1) {
-      ftsParts.push(`"${subtokens[0]}"`);
-    } else {
-      // Multi-part identifier like `foo-bar` or `src/embed.py` -> phrase match
-      ftsParts.push(`"${subtokens.join(" ")}"`);
-    }
-  }
-
-  // Drop trailing dangling OR
-  while (ftsParts[ftsParts.length - 1] === "OR") {
-    ftsParts.pop();
+    groups[groups.length - 1].push({ tokens, prefix });
+    ftsParts.push(`"${tokens.join(" ")}"${prefix ? "*" : ""}`);
+    if (quoted) phrases.push(part.toLowerCase());
+    else if (prefix) prefixTerms.push(...tokens);
+    else terms.push(...tokens);
   }
 
   return {
@@ -110,6 +87,7 @@ export function parseSearchQuery(rawQuery: string): ParsedQuery {
     terms,
     prefixTerms,
     ftsQuery: ftsParts.join(" "),
+    groups: groups.filter((g) => g.length > 0),
   };
 }
 

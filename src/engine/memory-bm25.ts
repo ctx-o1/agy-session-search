@@ -7,26 +7,28 @@ import type {
   SessionRecord,
 } from "../types.js";
 import type { SearchEngine } from "./interface.js";
+import { dateBound } from "../dates.js";
 import {
   buildSnippet,
   parseSearchQuery,
   resolveAllowedRoles,
   tokenize,
+  type QueryClause,
 } from "./query.js";
 
 interface StoredDoc {
   doc: IndexDocument;
   tf: Map<string, number>;
   length: number;
-  lowerContent: string;
+  tokens: string[];
 }
 
 const BM25_K1 = 1.5;
 const BM25_B = 0.75;
 
 /**
- * Pure-JS Okapi BM25 fallback engine used on Node < 22.5 where `node:sqlite`
- * is unavailable, or when explicitly selected via `AGY_SEARCH_ENGINE=memory`.
+ * Pure-JS Okapi BM25 fallback when SQLite is unavailable, or when explicitly
+ * selected via `AGY_SEARCH_ENGINE=memory`.
  */
 export class MemoryBm25Engine implements SearchEngine {
   readonly name = "memory-bm25" as const;
@@ -58,7 +60,7 @@ export class MemoryBm25Engine implements SearchEngine {
         doc,
         tf,
         length: Math.max(1, tokens.length),
-        lowerContent: combined.toLowerCase(),
+        tokens,
       };
     });
     this.docsBySession.set(bundle.session.sessionId, stored);
@@ -92,8 +94,8 @@ export class MemoryBm25Engine implements SearchEngine {
       ),
     );
     const projectFilter = options.project?.trim().toLowerCase() || "";
-    const sinceFilter = options.since?.trim() || "";
-    const untilFilter = options.until?.trim() || "";
+    const sinceFilter = dateBound(options.since);
+    const untilFilter = dateBound(options.until, true);
     const excludeSession = options.excludeSession?.trim() || "";
     const surfaceFilter =
       options.surface && options.surface !== "all" ? options.surface : null;
@@ -148,55 +150,36 @@ export class MemoryBm25Engine implements SearchEngine {
     const hits: SearchHit[] = [];
 
     for (const { session, stored } of candidates) {
-      // Enforce all quoted phrases
-      let phrasesOk = true;
-      for (const phrase of parsed.phrases) {
-        if (!stored.lowerContent.includes(phrase)) {
-          phrasesOk = false;
-          break;
-        }
-      }
-      if (!phrasesOk) continue;
+      const matchesClause = (clause: QueryClause): boolean =>
+        stored.tokens.some((_, start) => clause.tokens.every((token, index) => {
+          const actual = stored.tokens[start + index];
+          return actual !== undefined && (clause.prefix && index === clause.tokens.length - 1
+            ? actual.startsWith(token) : actual === token);
+        }));
+      if (!parsed.groups.some((group) => group.every(matchesClause))) continue;
 
-      // Enforce all prefix terms
+      // Score prefix matches after evaluating boolean clauses.
       let prefixScore = 0;
-      let prefixesOk = true;
       for (const prefix of parsed.prefixTerms) {
         let matchedFreq = 0;
         for (const [tok, freq] of stored.tf.entries()) {
           if (tok.startsWith(prefix)) matchedFreq += freq;
         }
-        if (matchedFreq === 0) {
-          prefixesOk = false;
-          break;
-        }
-        prefixScore += 1 + Math.log1p(matchedFreq);
+        if (matchedFreq > 0) prefixScore += 1 + Math.log1p(matchedFreq);
       }
-      if (!prefixesOk) continue;
 
-      // BM25 over query terms (AND semantics unless explicit OR in query)
-      const isOrQuery = /\bOR\b/.test(parsed.raw);
+      // BM25 ranks documents that passed the shared boolean query above.
       let score = prefixScore;
-      let matchedTerms = 0;
 
       for (const term of queryTerms) {
         const freq = stored.tf.get(term) ?? 0;
         if (freq === 0) continue;
-        matchedTerms++;
         const docFreq = df.get(term) ?? 0;
         const idf = Math.log(1 + (totalDocs - docFreq + 0.5) / (docFreq + 0.5));
         const denom =
           freq + BM25_K1 * (1 - BM25_B + (BM25_B * stored.length) / avgDocLen);
         score += idf * ((freq * (BM25_K1 + 1)) / denom);
       }
-
-      if (!isOrQuery && queryTerms.size > 0 && matchedTerms < queryTerms.size) {
-        continue;
-      }
-      if (matchedTerms === 0 && parsed.prefixTerms.length === 0 && parsed.phrases.length === 0) {
-        continue;
-      }
-
       // Boost exact phrase matches
       if (parsed.phrases.length > 0) {
         score += parsed.phrases.length * 1.5;
@@ -227,8 +210,8 @@ export class MemoryBm25Engine implements SearchEngine {
 
   listSessions(options: ListSessionsOptions = {}): SessionRecord[] {
     const projectFilter = options.project?.trim().toLowerCase() || "";
-    const sinceFilter = options.since?.trim() || "";
-    const untilFilter = options.until?.trim() || "";
+    const sinceFilter = dateBound(options.since);
+    const untilFilter = dateBound(options.until, true);
     const surfaceFilter =
       options.surface && options.surface !== "all" ? options.surface : null;
 

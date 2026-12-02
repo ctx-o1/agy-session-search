@@ -1,6 +1,6 @@
 {
   "name": "agy-session-search",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "MCP server and CLI for full-text search across Google Antigravity chat sessions, transcripts, and artifacts",
   "author": "ctx0",
   "repository": {
@@ -37,15 +37,16 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=18.18.0"
+    "node": ">=22.16.0"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "build:test": "tsc -p tsconfig.test.json",
     "clean": "node -e \"const fs=require('node:fs'); fs.rmSync('dist',{recursive:true,force:true}); fs.rmSync('dist-test',{recursive:true,force:true});\"",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
-    "test": "npm run build:test && node --test dist-test/tests/*.test.js",
-    "prepublishOnly": "npm run clean && npm run build && npm test"
+    "test": "npm run build && npm run build:test && node --test dist-test/tests/*.test.js",
+    "prepack": "npm run clean && npm run build",
+    "prepublishOnly": "npm run typecheck && npm test"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
