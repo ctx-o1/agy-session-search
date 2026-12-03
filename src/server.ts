@@ -149,55 +149,65 @@ export function createMcpServer(service: SessionSearchService): McpServer {
     version: PACKAGE_VERSION,
   });
 
-  server.tool(
+  server.registerTool(
     "search_sessions",
-    "Full-text BM25 search across local Google Antigravity chat sessions, transcripts, and markdown artifacts. Supports keywords, \"exact phrases\", prefix*, and project/date/role filters. Excludes noisy tool outputs by default unless include_tools=true.",
     {
-      query: z
-        .string()
-        .min(1)
-        .describe("Search query (supports keywords, \"exact phrases\", prefix*, and OR)."),
-      project: z
-        .string()
-        .optional()
-        .describe("Optional project name or workspace path substring filter (e.g. 'fernsearch')."),
-      role: z
-        .enum(["all", "user", "assistant", "artifact", "thinking", "tool"])
-        .optional()
-        .describe("Restrict search to a specific role. Defaults to 'all' (user + assistant + artifact)."),
-      include_tools: z
-        .boolean()
-        .optional()
-        .describe("Include raw tool outputs in 'all' search (default: false)."),
-      include_thinking: z
-        .boolean()
-        .optional()
-        .describe("Include model thinking summaries in 'all' search (default: false)."),
-      surface: z
-        .enum(["all", "app", "cli", "custom"])
-        .optional()
-        .describe("Filter by Antigravity surface: 'app' (desktop/IDE) or 'cli' (agy)."),
-      since: z
-        .string()
-        .optional()
-        .describe("ISO date or timestamp lower bound (e.g. '2026-11-01')."),
-      until: z
-        .string()
-        .optional()
-        .describe("ISO date or timestamp upper bound."),
-      exclude_session: z
-        .string()
-        .optional()
-        .describe("Session ID to exclude from results (e.g. current conversation ID)."),
-      limit: z
-        .number()
-        .int()
-        .min(1)
-        .max(50)
-        .optional()
-        .describe("Maximum number of search hits to return (default: 10, max: 50)."),
+      title: "Search Antigravity Sessions",
+      description:
+        "Full-text BM25 search across local Google Antigravity chat sessions, transcripts, and markdown artifacts. Supports keywords, \"exact phrases\", prefix*, and project/date/role filters. Excludes noisy tool outputs by default unless include_tools=true.",
+      inputSchema: {
+        query: z
+          .string()
+          .min(1)
+          .describe("Search query (supports keywords, \"exact phrases\", prefix*, and OR)."),
+        project: z
+          .string()
+          .optional()
+          .describe("Optional project name or workspace path substring filter (e.g. 'my-project')."),
+        role: z
+          .enum(["all", "user", "assistant", "artifact", "thinking", "tool"])
+          .optional()
+          .describe("Restrict search to a specific role. Defaults to 'all' (user + assistant + artifact)."),
+        include_tools: z
+          .boolean()
+          .optional()
+          .describe("Include raw tool outputs in 'all' search (default: false)."),
+        include_thinking: z
+          .boolean()
+          .optional()
+          .describe("Include model thinking summaries in 'all' search (default: false)."),
+        surface: z
+          .enum(["all", "app", "cli", "custom"])
+          .optional()
+          .describe("Filter by Antigravity surface: 'app' (desktop/IDE), 'cli' (agy), 'custom', or 'all'."),
+        since: z
+          .string()
+          .optional()
+          .describe("ISO date or timestamp lower bound (e.g. '2026-11-01')."),
+        until: z
+          .string()
+          .optional()
+          .describe("ISO date or timestamp upper bound."),
+        exclude_session: z
+          .string()
+          .optional()
+          .describe("Session ID to exclude from results (e.g. current conversation ID)."),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(50)
+          .optional()
+          .describe("Maximum number of search hits to return (default: 10, max: 50)."),
+      },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
-    async (args) => {
+    (args) => {
       const hits = service.search({
         query: args.query,
         project: args.project,
@@ -217,35 +227,45 @@ export function createMcpServer(service: SessionSearchService): McpServer {
     },
   );
 
-  server.tool(
+  server.registerTool(
     "list_sessions",
-    "List recent Google Antigravity chat sessions with their title, inferred project/workspace, timestamps, turn count, and artifact names.",
     {
-      project: z
-        .string()
-        .optional()
-        .describe("Filter by project name or workspace path substring."),
-      surface: z
-        .enum(["all", "app", "cli", "custom"])
-        .optional()
-        .describe("Filter by Antigravity surface ('app' or 'cli')."),
-      since: z.string().optional().describe("ISO date lower bound."),
-      until: z.string().optional().describe("ISO date upper bound."),
-      limit: z
-        .number()
-        .int()
-        .min(1)
-        .max(100)
-        .optional()
-        .describe("Max sessions to return (default: 20)."),
-      offset: z
-        .number()
-        .int()
-        .min(0)
-        .optional()
-        .describe("Pagination offset (default: 0)."),
+      title: "List Antigravity Sessions",
+      description:
+        "List recent Google Antigravity chat sessions with their title, inferred project/workspace, timestamps, turn count, and artifact names.",
+      inputSchema: {
+        project: z
+          .string()
+          .optional()
+          .describe("Filter by project name or workspace path substring."),
+        surface: z
+          .enum(["all", "app", "cli", "custom"])
+          .optional()
+          .describe("Filter by Antigravity surface: 'app', 'cli', 'custom', or 'all'."),
+        since: z.string().optional().describe("ISO date lower bound."),
+        until: z.string().optional().describe("ISO date upper bound."),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(100)
+          .optional()
+          .describe("Max sessions to return (default: 20)."),
+        offset: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe("Pagination offset (default: 0)."),
+      },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
-    async (args) => {
+    (args) => {
       const sessions = service.listSessions({
         project: args.project,
         surface: args.surface,
@@ -261,60 +281,70 @@ export function createMcpServer(service: SessionSearchService): McpServer {
     },
   );
 
-  server.tool(
+  server.registerTool(
     "read_session",
-    "Read a slice of turns/steps from a specific Antigravity session. Defaults to 11 steps, with at most 101 per call. Use `around_step` (from a search hit) or `start_step`/`end_step`. Continue with start_step set to the last returned step + 1.",
     {
-      session_id: z
-        .string()
-        .min(1)
-        .describe("Session UUID (or unique prefix of at least 6 characters)."),
-      around_step: z
-        .number()
-        .int()
-        .min(0)
-        .optional()
-        .describe("Center the returned window around this step index."),
-      context_steps: z
-        .number()
-        .int()
-        .min(1)
-        .max(50)
-        .optional()
-        .describe("Number of steps before and after `around_step` (default: 5)."),
-      start_step: z
-        .number()
-        .int()
-        .min(0)
-        .optional()
-        .describe("Inclusive lower step index bound."),
-      end_step: z
-        .number()
-        .int()
-        .min(0)
-        .optional()
-        .describe("Inclusive upper step index bound."),
-      include_tools: z
-        .boolean()
-        .optional()
-        .describe("Include tool output steps and tool call names (default: false)."),
-      include_thinking: z
-        .boolean()
-        .optional()
-        .describe("Include model thinking summaries (default: false)."),
-      max_chars_per_step: z
-        .number()
-        .int()
-        .min(200)
-        .max(50000)
-        .optional()
-        .describe("Truncate individual steps beyond this many characters (default: 4000)."),
-      full: z
-        .boolean()
-        .optional()
-        .describe("Read transcript_full.jsonl instead of compact transcript.jsonl (default: false)."),
+      title: "Read Antigravity Session",
+      description:
+        "Read a slice of turns/steps from a specific Antigravity session. Defaults to 11 steps, with at most 101 per call. Use `around_step` (from a search hit) or `start_step`/`end_step`. Continue with start_step set to the last returned step + 1.",
+      inputSchema: {
+        session_id: z
+          .string()
+          .min(1)
+          .describe("Session UUID (or unique prefix of at least 6 characters)."),
+        around_step: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe("Center the returned window around this step index."),
+        context_steps: z
+          .number()
+          .int()
+          .min(1)
+          .max(50)
+          .optional()
+          .describe("Number of steps before and after `around_step` (default: 5)."),
+        start_step: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe("Inclusive lower step index bound."),
+        end_step: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe("Inclusive upper step index bound."),
+        include_tools: z
+          .boolean()
+          .optional()
+          .describe("Include tool output steps and tool call names (default: false)."),
+        include_thinking: z
+          .boolean()
+          .optional()
+          .describe("Include model thinking summaries (default: false)."),
+        max_chars_per_step: z
+          .number()
+          .int()
+          .min(200)
+          .max(50000)
+          .optional()
+          .describe("Truncate individual steps beyond this many characters (default: 4000)."),
+        full: z
+          .boolean()
+          .optional()
+          .describe("Read transcript_full.jsonl instead of compact transcript.jsonl (default: false)."),
+      },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
-    async (args) => {
+    (args) => {
       const result = service.readSession({
         sessionId: args.session_id,
         aroundStep: args.around_step,
@@ -345,27 +375,37 @@ export function createMcpServer(service: SessionSearchService): McpServer {
     },
   );
 
-  server.tool(
+  server.registerTool(
     "read_artifact",
-    "List or read markdown artifacts (such as implementation_plan.md, task.md, walkthrough.md) saved inside an Antigravity session.",
     {
-      session_id: z
-        .string()
-        .min(1)
-        .describe("Session UUID (or unique prefix of at least 6 characters)."),
-      name: z
-        .string()
-        .optional()
-        .describe("Artifact filename (e.g. 'implementation_plan.md'). Omit to list all artifacts in the session."),
-      max_chars: z
-        .number()
-        .int()
-        .min(500)
-        .max(100000)
-        .optional()
-        .describe("Maximum characters to return (default: 20000)."),
+      title: "Read Session Artifact",
+      description:
+        "List or read markdown artifacts (such as implementation_plan.md, task.md, walkthrough.md) saved inside an Antigravity session.",
+      inputSchema: {
+        session_id: z
+          .string()
+          .min(1)
+          .describe("Session UUID (or unique prefix of at least 6 characters)."),
+        name: z
+          .string()
+          .optional()
+          .describe("Artifact filename (e.g. 'implementation_plan.md'). Omit to list all artifacts in the session."),
+        max_chars: z
+          .number()
+          .int()
+          .min(500)
+          .max(100000)
+          .optional()
+          .describe("Maximum characters to return (default: 20000)."),
+      },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
-    async (args) => {
+    (args) => {
       if (!args.name) {
         const listed = service.listArtifacts(args.session_id);
         if (!listed) {
@@ -429,16 +469,26 @@ export function createMcpServer(service: SessionSearchService): McpServer {
     },
   );
 
-  server.tool(
+  server.registerTool(
     "reindex_sessions",
-    "Incrementally sync (or force rebuild) the local Antigravity session search index and return index statistics.",
     {
-      force: z
-        .boolean()
-        .optional()
-        .describe("If true, clears and rebuilds the entire index from scratch (default: false)."),
+      title: "Reindex Antigravity Sessions",
+      description:
+        "Incrementally sync (or force rebuild) the local Antigravity session search index and return index statistics.",
+      inputSchema: {
+        force: z
+          .boolean()
+          .optional()
+          .describe("If true, clears and rebuilds the entire index from scratch (default: false)."),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
-    async (args) => {
+    (args) => {
       const stats = service.sync(Boolean(args.force));
       const text = [
         `Reindex complete (${stats.elapsedMs}ms).`,
@@ -460,5 +510,18 @@ export async function runStdioServer(
 ): Promise<void> {
   const server = createMcpServer(service);
   const transport = new StdioServerTransport();
-  await server.connect(transport);
+  const prevOnClose = server.server.onclose;
+  server.server.onclose = () => {
+    try {
+      prevOnClose?.();
+    } finally {
+      service.close();
+    }
+  };
+  try {
+    await server.connect(transport);
+  } catch (err) {
+    service.close();
+    throw err;
+  }
 }

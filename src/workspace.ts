@@ -65,7 +65,7 @@ function normalizePath(raw: string): string {
   cleaned = cleaned.replace(/:\d+(?::\d+)?$/, "");
 
   // Normalize Windows drive letter to lowercase for consistent grouping
-  if (/^[A-Za-z]:\//.test(cleaned)) {
+  if (/^[A-Za-z]:\//.test(cleaned) && cleaned[0] !== undefined) {
     cleaned = cleaned[0].toLowerCase() + cleaned.slice(1);
   }
 
@@ -94,8 +94,11 @@ function toProjectCandidate(normalized: string): string | null {
   const segments = normalized.split("/").filter(Boolean);
   if (segments.length < 2) return null;
 
-  const isWin = /^[a-z]:$/.test(segments[0]);
+  const rootSeg = segments[0];
   const last = segments[segments.length - 1];
+  if (!rootSeg || !last) return null;
+
+  const isWin = /^[a-z]:$/.test(rootSeg);
   const looksLikeFile =
     /\.[a-z0-9]{1,8}$/i.test(last) ||
     /^(Makefile|Dockerfile|LICENSE|README|AGENTS\.md|GEMINI\.md)$/i.test(last);
@@ -120,27 +123,37 @@ function toProjectCandidate(normalized: string): string | null {
     "apps",
   ]);
 
+  const firstDir = dirSegments[0];
   for (let i = 0; i < dirSegments.length - 1; i++) {
     // Skip username segment under /Users/<name> or /home/<name>
     if (
       !isWin &&
       i === 1 &&
-      (dirSegments[0].toLowerCase() === "users" ||
-        dirSegments[0].toLowerCase() === "home")
+      firstDir !== undefined &&
+      (firstDir.toLowerCase() === "users" ||
+        firstDir.toLowerCase() === "home")
     ) {
       continue;
     }
+    const currSeg = dirSegments[i];
+    const nextSeg = dirSegments[i + 1];
     if (
-      containerNames.has(dirSegments[i].toLowerCase()) &&
-      !containerNames.has(dirSegments[i + 1].toLowerCase())
+      currSeg !== undefined &&
+      nextSeg !== undefined &&
+      containerNames.has(currSeg.toLowerCase()) &&
+      !containerNames.has(nextSeg.toLowerCase())
     ) {
       const rootSegs = dirSegments.slice(0, i + 2);
       return isWin ? rootSegs.join("/") : "/" + rootSegs.join("/");
     }
   }
 
-  // Fallback: take up to depth 3 on Windows (d:/a/b) or depth 4 on POSIX (/Users/me/app)
-  const maxDepth = isWin ? 3 : 4;
+  // Fallback: take up to depth 3 on Windows (d:/a/b) or POSIX home (/Users/me/app), else depth 4
+  const isUserHome =
+    !isWin &&
+    firstDir !== undefined &&
+    (firstDir.toLowerCase() === "users" || firstDir.toLowerCase() === "home");
+  const maxDepth = isWin || isUserHome ? 3 : 4;
   const trimmed = dirSegments.slice(0, Math.min(dirSegments.length, maxDepth));
   return isWin ? trimmed.join("/") : "/" + trimmed.join("/");
 }

@@ -77,6 +77,8 @@ export class MemoryBm25Engine implements SearchEngine {
   }
 
   search(options: SearchOptions): SearchHit[] {
+    const sinceFilter = dateBound(options.since);
+    const untilFilter = dateBound(options.until, true);
     const parsed = parseSearchQuery(options.query);
     if (
       parsed.terms.length === 0 &&
@@ -94,8 +96,6 @@ export class MemoryBm25Engine implements SearchEngine {
       ),
     );
     const projectFilter = options.project?.trim().toLowerCase() || "";
-    const sinceFilter = dateBound(options.since);
-    const untilFilter = dateBound(options.until, true);
     const excludeSession = options.excludeSession?.trim() || "";
     const surfaceFilter =
       options.surface && options.surface !== "all" ? options.surface : null;
@@ -247,7 +247,8 @@ export class MemoryBm25Engine implements SearchEngine {
       const matches = [...this.sessions.values()].filter((s) =>
         s.sessionId.startsWith(trimmed),
       );
-      if (matches.length === 1) return matches[0];
+      const match = matches[0];
+      if (matches.length === 1 && match) return match;
     }
 
     return null;

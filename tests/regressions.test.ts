@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import process from "node:process";
 import { after, before, describe, it } from "node:test";
 import { getDefaultBrainRoots, getDefaultDbPath } from "../src/discovery.js";
 import { SessionSearchService } from "../src/service.js";
@@ -33,7 +34,19 @@ describe("release regressions", () => {
   });
 
   it("rejects invalid CLI numeric and enum arguments before opening a database", () => {
-    for (const args of [["--limit", "NaN"], ["--offset", "-1"], ["--around", "1.5"], ["--role", "typo"], ["--surface", "typo"], ["--dir", "--json"]]) {
+    for (const args of [
+      ["--limit", "NaN"],
+      ["--offset", "-1"],
+      ["--offset", ""],
+      ["--around", "1.5"],
+      ["--around", ""],
+      ["--role", "typo"],
+      ["--role", ""],
+      ["--surface", "typo"],
+      ["--surface", ""],
+      ["--db", ""],
+      ["--dir", "--json"],
+    ]) {
       const result = spawnSync(process.execPath, [path.resolve("dist/cli.js"), "list", ...args], { encoding: "utf8" });
       assert.equal(result.status, 1, args.join(" "));
       assert.equal(result.stdout, "");
@@ -85,6 +98,7 @@ for (const engine of ["sqlite-fts5", "memory-bm25"] as EngineName[]) {
       assert.equal(service.search({ query: "alpha", since: "2026-12-02T05:00:00Z", until: "2026-12-02" }).length, 2);
       assert.equal(service.search({ query: "alpha", since: "2026-12-02T05:00:01Z" }).length, 0);
       assert.equal(service.listSessions({ until: "2026-12-02" }).length, 1);
+      assert.throws(() => service.search({ query: "???", since: "not-a-date" }), /Invalid ISO/);
     });
 
     it("treats SQL wildcard characters as literal filter and session prefix text", () => {
@@ -95,10 +109,10 @@ for (const engine of ["sqlite-fts5", "memory-bm25"] as EngineName[]) {
 
     it("bounds omitted and oversized read windows", () => {
       assert.equal(service.readSession({ sessionId })?.steps.length, 11);
-      assert.equal(service.readSession({ sessionId, startStep: 20 })?.steps[0].stepIndex, 20);
+      assert.equal(service.readSession({ sessionId, startStep: 20 })?.steps[0]?.stepIndex, 20);
       assert.equal(service.readSession({ sessionId, startStep: 0, endStep: 9999 })?.steps.length, 101);
       assert.equal(service.readSession({ sessionId, aroundStep: 15, contextSteps: 2 })?.steps.length, 5);
-      assert.equal(service.readSession({ sessionId, aroundStep: 70, contextSteps: 999 })?.steps[0].stepIndex, 20);
+      assert.equal(service.readSession({ sessionId, aroundStep: 70, contextSteps: 999 })?.steps[0]?.stepIndex, 20);
     });
 
     it("refreshes history hints, metadata sidecars, and newly available full transcripts", () => {
@@ -109,7 +123,7 @@ for (const engine of ["sqlite-fts5", "memory-bm25"] as EngineName[]) {
       fs.writeFileSync(path.join(sessionDir, "task.md.metadata.json"), JSON.stringify({ summary: "sidecarneedle", updatedAt: "2026-12-02T05:00:00Z" }));
       assert.equal(service.search({ query: "sidecarneedle" }).length, 1);
       fs.writeFileSync(path.join(sessionDir, ".system_generated", "logs", "transcript_full.jsonl"), JSON.stringify({ step_index: 0, type: "USER_INPUT", content: "expandedneedle" }));
-      assert.equal(service.readSession({ sessionId, full: true })?.steps[0].content, "expandedneedle");
+      assert.equal(service.readSession({ sessionId, full: true })?.steps[0]?.content, "expandedneedle");
     });
 
     it("reopens a cache and preserves indexed results", async () => {

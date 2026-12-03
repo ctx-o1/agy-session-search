@@ -38,6 +38,7 @@ export class SessionSearchService {
   private readonly engine: SearchEngine;
   private readonly syncThrottleMs: number;
   private lastSyncAt = 0;
+  private closed = false;
 
   private constructor(
     roots: BrainRoot[],
@@ -217,11 +218,13 @@ export class SessionSearchService {
       };
     });
 
+    const firstStep = trimmedSteps[0];
+    const lastStep = trimmedSteps[trimmedSteps.length - 1];
     const returnedRange =
-      trimmedSteps.length > 0
+      firstStep && lastStep
         ? {
-            start: trimmedSteps[0].stepIndex,
-            end: trimmedSteps[trimmedSteps.length - 1].stepIndex,
+            start: firstStep.stepIndex,
+            end: lastStep.stepIndex,
           }
         : null;
 
@@ -297,6 +300,8 @@ export class SessionSearchService {
   }
 
   close(): void {
+    if (this.closed) return;
+    this.closed = true;
     this.engine.close();
   }
 }

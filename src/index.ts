@@ -15,10 +15,12 @@ export {
   parseSessionArtifacts,
   buildSessionBundle,
 } from "./parser.js";
+export type { BuildBundleInput } from "./parser.js";
 export { inferWorkspace, projectNameFromWorkspace } from "./workspace.js";
 export {
   discoverSessions,
   getDefaultBrainRoots,
   getDefaultDbPath,
 } from "./discovery.js";
+export type { HistoryHint } from "./discovery.js";
 export type * from "./types.js";

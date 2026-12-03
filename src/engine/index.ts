@@ -1,3 +1,4 @@
+import process from "node:process";
 import type { EngineName } from "../types.js";
 import type { SearchEngine } from "./interface.js";
 import { MemoryBm25Engine } from "./memory-bm25.js";

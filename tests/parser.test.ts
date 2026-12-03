@@ -35,7 +35,7 @@ The user changed setting Model Selection.
         created_at: "2026-12-01T10:00:01Z",
         thinking: "Checking embed.py",
         tool_calls: [
-          { name: "read_file", args: { Path: '"d:\\\\projects\\\\fernsearch\\\\src\\\\fern\\\\embed.py"' } },
+          { name: "read_file", args: { Path: '"d:\\\\projects\\\\search-app\\\\src\\\\app\\\\embed.py"' } },
         ],
         content: "Reading embed.py now.",
       }),
@@ -51,13 +51,13 @@ The user changed setting Model Selection.
 
     const steps = parseTranscriptText(jsonl);
     assert.equal(steps.length, 3);
-    assert.equal(steps[0].role, "user");
-    assert.equal(steps[0].content, "hello world");
-    assert.equal(steps[1].role, "assistant");
-    assert.equal(steps[1].thinking, "Checking embed.py");
-    assert.equal(steps[1].toolCalls?.[0].name, "read_file");
-    assert.equal(steps[2].role, "tool");
-    assert.equal(steps[2].truncated, true);
+    assert.equal(steps[0]?.role, "user");
+    assert.equal(steps[0]?.content, "hello world");
+    assert.equal(steps[1]?.role, "assistant");
+    assert.equal(steps[1]?.thinking, "Checking embed.py");
+    assert.equal(steps[1]?.toolCalls?.[0]?.name, "read_file");
+    assert.equal(steps[2]?.role, "tool");
+    assert.equal(steps[2]?.truncated, true);
   });
 });
 
@@ -80,24 +80,24 @@ describe("workspace inference", () => {
             {
               name: "read_file",
               args: {
-                Path: '"d:\\\\projects\\\\fernsearch\\\\src\\\\fern\\\\embed.py"',
+                Path: '"d:\\\\projects\\\\search-app\\\\src\\\\app\\\\embed.py"',
               },
             },
             {
               name: "edit_file",
               args: {
-                Path: '"d:\\\\projects\\\\fernsearch\\\\src\\\\fern\\\\server.py"',
+                Path: '"d:\\\\projects\\\\search-app\\\\src\\\\app\\\\server.py"',
               },
             },
           ],
-          content: "Updated [embed.py](file:///d:/projects/fernsearch/src/fern/embed.py).",
+          content: "Updated [embed.py](file:///d:/projects/search-app/src/app/embed.py).",
         }),
       ].join("\n"),
     );
 
     const inferred = inferWorkspace(steps);
-    assert.equal(inferred.project, "fernsearch");
-    assert.equal(inferred.workspace, "d:/projects/fernsearch");
+    assert.equal(inferred.project, "search-app");
+    assert.equal(inferred.workspace, "d:/projects/search-app");
   });
 
   it("prefers explicit workspace from history.jsonl", () => {

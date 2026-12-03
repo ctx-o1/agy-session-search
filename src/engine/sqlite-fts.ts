@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import process from "node:process";
 import type {
   DocumentRole,
   ListSessionsOptions,
@@ -202,6 +203,14 @@ export class SqliteFtsEngine implements SearchEngine {
     return map;
   }
 
+  private rollbackQuietly(): void {
+    try {
+      this.db.exec("ROLLBACK");
+    } catch {
+      // Ignore rollback errors so the original exception is preserved
+    }
+  }
+
   upsertSession(bundle: SessionBundle): void {
     const { session, documents } = bundle;
     this.db.exec("BEGIN IMMEDIATE");
@@ -257,7 +266,7 @@ export class SqliteFtsEngine implements SearchEngine {
 
       this.db.exec("COMMIT");
     } catch (err) {
-      this.db.exec("ROLLBACK");
+      this.rollbackQuietly();
       throw err;
     }
   }
@@ -273,7 +282,7 @@ export class SqliteFtsEngine implements SearchEngine {
         .run(sessionId);
       this.db.exec("COMMIT");
     } catch (err) {
-      this.db.exec("ROLLBACK");
+      this.rollbackQuietly();
       throw err;
     }
   }
@@ -285,12 +294,14 @@ export class SqliteFtsEngine implements SearchEngine {
       this.db.exec("DELETE FROM sessions");
       this.db.exec("COMMIT");
     } catch (err) {
-      this.db.exec("ROLLBACK");
+      this.rollbackQuietly();
       throw err;
     }
   }
 
   search(options: SearchOptions): SearchHit[] {
+    const sinceBound = options.since?.trim() ? dateBound(options.since) : "";
+    const untilBound = options.until?.trim() ? dateBound(options.until, true) : "";
     const parsed = parseSearchQuery(options.query);
     if (!parsed.ftsQuery) return [];
 
@@ -319,14 +330,14 @@ export class SqliteFtsEngine implements SearchEngine {
       params.push(options.surface);
     }
 
-    if (options.since && options.since.trim()) {
+    if (sinceBound) {
       where.push("COALESCE(NULLIF(d.created_at, ''), s.updated_at) >= ?");
-      params.push(dateBound(options.since));
+      params.push(sinceBound);
     }
 
-    if (options.until && options.until.trim()) {
+    if (untilBound) {
       where.push("COALESCE(NULLIF(d.created_at, ''), s.updated_at) <= ?");
-      params.push(dateBound(options.until, true));
+      params.push(untilBound);
     }
 
     if (options.excludeSession && options.excludeSession.trim()) {
@@ -430,8 +441,9 @@ export class SqliteFtsEngine implements SearchEngine {
       const matches = this.db
         .prepare("SELECT * FROM sessions WHERE session_id LIKE ? ESCAPE '\\' LIMIT 2")
         .all(`${trimmed.replace(/[\\%_]/g, "\\$&")}%`);
-      if (matches.length === 1) {
-        return rowToSession(matches[0]);
+      const match = matches[0];
+      if (matches.length === 1 && match) {
+        return rowToSession(match);
       }
     }
 

@@ -61,7 +61,7 @@ export function parseSearchQuery(rawQuery: string): ParsedQuery {
   let pendingOr = false;
   for (const match of raw.matchAll(/"([^"]*)"|([^\s"]+)/g)) {
     const quoted = match[1] !== undefined;
-    const part = (match[1] ?? match[2]).trim();
+    const part = (match[1] ?? match[2] ?? "").trim();
     if (!quoted && part === "OR") {
       pendingOr = ftsParts.length > 0;
       continue;
@@ -74,7 +74,10 @@ export function parseSearchQuery(rawQuery: string): ParsedQuery {
       groups.push([]);
       pendingOr = false;
     }
-    groups[groups.length - 1].push({ tokens, prefix });
+    const currentGroup = groups[groups.length - 1];
+    if (currentGroup) {
+      currentGroup.push({ tokens, prefix });
+    }
     ftsParts.push(`"${tokens.join(" ")}"${prefix ? "*" : ""}`);
     if (quoted) phrases.push(part.toLowerCase());
     else if (prefix) prefixTerms.push(...tokens);

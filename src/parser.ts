@@ -29,10 +29,10 @@ export function cleanUserContent(raw: string): string {
   if (!raw) return "";
 
   // Extract explicit <USER_REQUEST> blocks when present
-  const requestMatches = [...raw.matchAll(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/gi)];
+  const requestMatches = [...raw.matchAll(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/gi)];
   if (requestMatches.length > 0) {
     return requestMatches
-      .map((m) => m[1].trim())
+      .map((m) => (m[1] ?? "").trim())
       .filter(Boolean)
       .join("\n\n");
   }
@@ -66,8 +66,8 @@ export function parseTranscriptText(text: string): ParsedStep[] {
   const steps: ParsedStep[] = [];
   const lines = text.split(/\r?\n/);
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
     if (!line) continue;
 
     let raw: RawTranscriptLine;
@@ -249,8 +249,7 @@ export function buildSessionBundle(input: BuildBundleInput): SessionBundle {
 
   const documents: IndexDocument[] = [];
 
-  for (let idx = 0; idx < steps.length; idx++) {
-    const step = steps[idx];
+  for (const [idx, step] of steps.entries()) {
     const toolNames = step.toolCalls
       ? step.toolCalls.map((t) => t.name).join(" ")
       : "";
@@ -317,7 +316,7 @@ export function buildSessionBundle(input: BuildBundleInput): SessionBundle {
       role: "artifact",
       stepIndex: null,
       artifactName: art.name,
-      createdAt: art.updatedAt ?? updatedAt,
+      createdAt: art.updatedAt || updatedAt,
       content: body,
       toolNames: "",
     });

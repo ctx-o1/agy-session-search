@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import process from "node:process";
 import { PACKAGE_VERSION, runStdioServer } from "./server.js";
 import { SessionSearchService } from "./service.js";
 import type { EngineName, SearchRoleFilter, Surface } from "./types.js";
@@ -44,11 +45,21 @@ function parseArgs(argv: string[]): ParsedFlags {
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    const next = () => {
-      if (i + 1 >= argv.length || argv[i + 1].startsWith("--")) {
+    if (arg === undefined) continue;
+    const next = (): string => {
+      const val = argv[i + 1];
+      if (val === undefined || val.startsWith("--")) {
         throw new Error(`Missing value for flag ${arg}`);
       }
-      return argv[++i];
+      i++;
+      return val;
+    };
+    const nextInt = (): number => {
+      const raw = next().trim();
+      if (!raw) {
+        throw new Error(`Missing numeric value for flag ${arg}`);
+      }
+      return Number(raw);
     };
 
     switch (arg) {
@@ -98,22 +109,22 @@ function parseArgs(argv: string[]): ParsedFlags {
         break;
       case "-n":
       case "--limit":
-        flags.limit = Number(next());
+        flags.limit = nextInt();
         break;
       case "--offset":
-        flags.offset = Number(next());
+        flags.offset = nextInt();
         break;
       case "--start":
-        flags.start = Number(next());
+        flags.start = nextInt();
         break;
       case "--end":
-        flags.end = Number(next());
+        flags.end = nextInt();
         break;
       case "--around":
-        flags.around = Number(next());
+        flags.around = nextInt();
         break;
       case "--context":
-        flags.context = Number(next());
+        flags.context = nextInt();
         break;
       case "--tools":
         flags.tools = true;
@@ -146,10 +157,13 @@ function parseArgs(argv: string[]): ParsedFlags {
       throw new Error(`--${key} must be an integer >= ${min}`);
     }
   }
-  if (flags.role && !["all", "user", "assistant", "artifact", "thinking", "tool"].includes(flags.role)) {
+  if (flags.db !== undefined && !flags.db.trim()) {
+    throw new Error("--db must not be empty");
+  }
+  if (flags.role !== undefined && !["all", "user", "assistant", "artifact", "thinking", "tool"].includes(flags.role)) {
     throw new Error(`Unknown role: ${flags.role}`);
   }
-  if (flags.surface && !["all", "app", "cli", "custom"].includes(flags.surface)) {
+  if (flags.surface !== undefined && !["all", "app", "cli", "custom"].includes(flags.surface)) {
     throw new Error(`Unknown surface: ${flags.surface}`);
   }
   if (flags.start !== undefined && flags.end !== undefined && flags.end < flags.start) {
@@ -175,16 +189,20 @@ COMMON FLAGS:
   --db <path>          SQLite FTS5 cache DB path (or ":memory:")
   --engine <mode>      Force search engine: "sqlite" or "memory"
   -p, --project <str>  Filter by project name or workspace path
-  --surface <kind>     Filter by surface: app | cli | all
+  --surface <kind>     Filter by surface: app | cli | custom | all
   --role <role>        Filter search by role: all | user | assistant | artifact | thinking | tool
   --since <iso>        ISO date lower bound (e.g. 2026-11-01)
   --until <iso>        ISO date upper bound
+  --exclude <id>       Exclude a session ID from search results
   -n, --limit <num>    Max results (default: 10 for search, 20 for list)
+  --offset <num>       Pagination offset for list (default: 0)
   --tools              Include tool outputs
   --thinking           Include model thinking summaries
   --around <step>      Center read window around a step index
+  --context <num>      Steps before and after --around (default: 5)
   --start / --end <n>  Step range bounds for read
   --full               Read transcript_full.jsonl when available
+  --force              Force full index rebuild (for reindex)
   --json               Output machine-readable JSON
   -h, --help           Show this help
   -v, --version        Show version
@@ -218,7 +236,12 @@ async function main(): Promise<void> {
     };
     process.on("SIGINT", shutdown);
     process.on("SIGTERM", shutdown);
-    await runStdioServer(service);
+    try {
+      await runStdioServer(service);
+    } catch (err) {
+      service.close();
+      throw err;
+    }
     return;
   }
 
@@ -320,6 +343,11 @@ async function main(): Promise<void> {
             );
             if (step.thinking) {
               process.stdout.write(`<thinking>\n${step.thinking}\n</thinking>\n`);
+            }
+            if (step.toolCalls && step.toolCalls.length > 0) {
+              process.stdout.write(
+                `Tools called: ${step.toolCalls.map((t) => t.name).join(", ")}\n`,
+              );
             }
             process.stdout.write(`${step.content}\n\n`);
           }

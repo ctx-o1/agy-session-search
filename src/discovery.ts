@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import process from "node:process";
 import { createHash } from "node:crypto";
 import type { BrainRoot, Surface } from "./types.js";
 import type { BuildBundleInput } from "./parser.js";
@@ -46,9 +47,9 @@ export function getDefaultBrainRoots(extraDirs?: string[]): BrainRoot[] {
 }
 
 export function getDefaultDbPath(roots?: BrainRoot[]): string {
-  if (process.env.AGY_SESSION_SEARCH_DB) {
-    return process.env.AGY_SESSION_SEARCH_DB === ":memory:"
-      ? ":memory:" : path.resolve(process.env.AGY_SESSION_SEARCH_DB);
+  const envDb = process.env.AGY_SESSION_SEARCH_DB?.trim();
+  if (envDb) {
+    return envDb === ":memory:" ? ":memory:" : path.resolve(envDb);
   }
   const rootSignature = (items: BrainRoot[]) => JSON.stringify(items.map((r) => [path.resolve(r.dir), r.surface, r.historyFile ?? ""]).sort());
   const customScope = roots && (process.env.AGY_BRAIN_DIRS || rootSignature(roots) !== rootSignature(getDefaultBrainRoots()));
@@ -113,19 +114,25 @@ function readHistoryHints(historyFile?: string): Map<string, HistoryHint> {
   return map;
 }
 
+function statFileToken(filePath: string): string {
+  if (!fs.existsSync(filePath)) return "";
+  try {
+    const st = fs.statSync(filePath);
+    return `${st.mtimeMs}:${st.size}`;
+  } catch {
+    return "err";
+  }
+}
+
 function computeSessionFingerprint(
   sessionDir: string,
   transcriptPath: string,
 ): string {
   const parts: string[] = [];
 
-  if (fs.existsSync(transcriptPath)) {
-    try {
-      const st = fs.statSync(transcriptPath);
-      parts.push(`t:${st.mtimeMs}:${st.size}`);
-    } catch {
-      parts.push("t:err");
-    }
+  const transcriptToken = statFileToken(transcriptPath);
+  if (transcriptToken) {
+    parts.push(`t:${transcriptToken}`);
   }
 
   try {
@@ -183,12 +190,13 @@ export function discoverSessions(roots: BrainRoot[]): BuildBundleInput[] {
       const hasTranscript = fs.existsSync(transcriptPath);
       const fileFingerprint = computeSessionFingerprint(sessionDir, transcriptPath);
       if (!hasTranscript && !fileFingerprint) continue;
+      const hasFullTranscript = fs.existsSync(fullPathCandidate);
       const historyHint = historyHints.get(sessionId);
       // Metadata and source location affect the indexed session even when its text is unchanged.
       const fingerprint = JSON.stringify([
         sessionDir, root.surface, fileFingerprint, historyHint ?? null,
-        fs.existsSync(fullPathCandidate),
-        computeSessionFingerprint(sessionDir, fullPathCandidate),
+        hasFullTranscript,
+        statFileToken(fullPathCandidate),
       ]);
 
       discovered.set(sessionId, {
@@ -196,7 +204,7 @@ export function discoverSessions(roots: BrainRoot[]): BuildBundleInput[] {
         surface: root.surface,
         brainDir: sessionDir,
         transcriptPath,
-        fullTranscriptPath: fs.existsSync(fullPathCandidate)
+        fullTranscriptPath: hasFullTranscript
           ? fullPathCandidate
           : undefined,
         fingerprint,

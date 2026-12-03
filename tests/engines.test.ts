@@ -9,7 +9,7 @@ import type { EngineName } from "../src/types.js";
 function createFixtureBrain(): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "agy-search-test-"));
 
-  // Session 1: fernsearch project with transcript + full transcript + artifact
+  // Session 1: search-app project with transcript + full transcript + artifact
   const s1Dir = path.join(root, "11111111-aaaa-bbbb-cccc-000000000001");
   const s1Logs = path.join(s1Dir, ".system_generated", "logs");
   fs.mkdirSync(s1Logs, { recursive: true });
@@ -29,7 +29,7 @@ function createFixtureBrain(): string {
       created_at: "2026-11-10T10:00:05Z",
       thinking: "Investigating nonblocking writer lease in folders.py",
       tool_calls: [
-        { name: "read_file", args: { Path: "d:/projects/fernsearch/src/fern/folders.py" } },
+        { name: "read_file", args: { Path: "d:/projects/search-app/src/app/folders.py" } },
       ],
       content: "The writer lease stays locked when a stale server process hangs. Release the lock in lifespan shutdown.",
     },
@@ -133,23 +133,23 @@ for (const engineName of engines) {
       assert.equal(service.engineName, engineName);
       const sessions = service.listSessions();
       assert.equal(sessions.length, 2);
-      // Most recent first (billing-api on Nov 20 before fernsearch on Nov 10)
-      assert.equal(sessions[0].project, "billing-api");
-      assert.equal(sessions[1].project, "fernsearch");
-      assert.deepEqual(sessions[1].artifactNames, ["implementation_plan.md"]);
+      // Most recent first (billing-api on Nov 20 before search-app on Nov 10)
+      assert.equal(sessions[0]?.project, "billing-api");
+      assert.equal(sessions[1]?.project, "search-app");
+      assert.deepEqual(sessions[1]?.artifactNames, ["implementation_plan.md"]);
     });
 
     it("searches messages and artifacts, excluding tool outputs by default", () => {
       const hits = service.search({ query: "filelock timeout" });
       assert.ok(hits.length >= 1);
-      assert.equal(hits[0].sessionId, "11111111-aaaa-bbbb-cccc-000000000001");
-      assert.equal(hits[0].project, "fernsearch");
+      assert.equal(hits[0]?.sessionId, "11111111-aaaa-bbbb-cccc-000000000001");
+      assert.equal(hits[0]?.project, "search-app");
 
       // Artifact match
       const artHits = service.search({ query: '"stale PID cleanup"' });
       assert.equal(artHits.length, 1);
-      assert.equal(artHits[0].role, "artifact");
-      assert.equal(artHits[0].artifactName, "implementation_plan.md");
+      assert.equal(artHits[0]?.role, "artifact");
+      assert.equal(artHits[0]?.artifactName, "implementation_plan.md");
 
       // Tool output excluded by default
       const defaultToolHits = service.search({ query: "RAW_TOOL_NOISE_MARKER_XYZ123" });
@@ -161,7 +161,7 @@ for (const engineName of engines) {
         includeTools: true,
       });
       assert.equal(explicitToolHits.length, 1);
-      assert.equal(explicitToolHits[0].role, "tool");
+      assert.equal(explicitToolHits[0]?.role, "tool");
 
       // Thinking excluded by default, found when includeThinking=true
       assert.equal(service.search({ query: "Investigating nonblocking" }).length, 0);
@@ -170,7 +170,7 @@ for (const engineName of engines) {
         includeThinking: true,
       });
       assert.equal(thinkHits.length, 1);
-      assert.equal(thinkHits[0].role, "thinking");
+      assert.equal(thinkHits[0]?.role, "thinking");
     });
 
     it("supports project, date, prefix, and excludeSession filters", () => {
@@ -179,11 +179,11 @@ for (const engineName of engines) {
         project: "billing",
       });
       assert.equal(billingHits.length, 1);
-      assert.equal(billingHits[0].project, "billing-api");
+      assert.equal(billingHits[0]?.project, "billing-api");
 
       const wrongProject = service.search({
         query: "webhook*",
-        project: "fernsearch",
+        project: "search-app",
       });
       assert.equal(wrongProject.length, 0);
 
@@ -217,7 +217,7 @@ for (const engineName of engines) {
       assert.ok(res);
       assert.equal(res.usedFullTranscript, true);
       assert.equal(res.steps.length, 3);
-      assert.ok(res.steps[2].content.includes("FULL EXPANDED CONTENT HERE"));
+      assert.ok(res.steps[2]?.content.includes("FULL EXPANDED CONTENT HERE"));
     });
 
     it("reads artifacts safely and blocks path traversal", () => {
